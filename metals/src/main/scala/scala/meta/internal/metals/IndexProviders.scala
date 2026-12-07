@@ -29,6 +29,8 @@ trait IndexProviders {
   def workDoneProgress: WorkDoneProgress
   def timerProvider: TimerProvider
   def indexingPromise: Promise[Unit]
+  def mcpIndexingPromise: Promise[Unit]
+  def indexingFailure: Promise[Unit]
   def initialBuildTargetsReady: Promise[Unit]
   def buildData(): Seq[Indexer.BuildTool]
   def clientConfig: ClientConfiguration

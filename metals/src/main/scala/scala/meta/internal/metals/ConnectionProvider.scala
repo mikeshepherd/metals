@@ -148,6 +148,7 @@ class ConnectionProvider(
   // Can be set only in tests
   var buildServerPromise: Promise[Unit] = Promise[Unit]()
   val isConnecting = new AtomicBoolean(false)
+  def indexingError: Future[Unit] = indexingFailure.future
 
   override def index(check: () => Unit, progress: TaskProgress): Future[Unit] =
     connect(Index(check), progress).ignoreValue
@@ -157,14 +158,16 @@ class ConnectionProvider(
 
   def fullConnect(): Future[Unit] = {
     buildTools.initialize()
-    workDoneProgress.trackProgressFuture(
-      "Sync",
-      progress =>
-        connectBuildServer(progress).map(_ =>
-          buildServerPromise.trySuccess(())
-        ),
-      metricName = Some("initialize_build_server"),
-    )
+    workDoneProgress
+      .trackProgressFuture(
+        "Sync",
+        progress =>
+          connectBuildServer(progress)
+            .map(_ => buildServerPromise.trySuccess(())),
+        metricName = Some("initialize_build_server"),
+      )
+      .map(_ => ())
+      .andThen { case Failure(error) => indexingFailure.tryFailure(error) }
   }
 
   /**
@@ -513,6 +516,12 @@ class ConnectionProvider(
         scribe.debug(
           s"connect request: ${request.show} finished with $buildChange"
         )
+        if (buildChange.isFailed)
+          indexingFailure.tryFailure(
+            new IllegalStateException(
+              s"Build connection failed before workspace indexing: ${request.show}"
+            )
+          )
         buildChange
       }
     }
@@ -851,6 +860,7 @@ class ConnectionProvider(
         }
       } yield result)
         .recover { case NonFatal(e) =>
+          indexingFailure.tryFailure(e)
           disconnect(false)
           val message =
             "Failed to connect with build server, no functionality will work."

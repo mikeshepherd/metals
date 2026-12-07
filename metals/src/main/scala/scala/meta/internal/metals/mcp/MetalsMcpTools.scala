@@ -1,6 +1,7 @@
 package scala.meta.internal.metals.mcp
 
 import java.nio.file.Path
+import java.time.Duration
 import java.util.Arrays
 import java.util.function.BiFunction
 import java.util.{List => JList}
@@ -10,6 +11,7 @@ import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 import scala.concurrent.Promise
 import scala.reflect.ClassTag
+import scala.util.Success
 import scala.util.Try
 import scala.util.control.NonFatal
 
@@ -82,6 +84,13 @@ trait MetalsMcpTools extends Cancelable {
   protected val objectMapper: JsonMapper = JsonMapper.builder().build()
 
   protected val jsonMapper = new JacksonMcpJsonMapper(objectMapper)
+
+  private def afterIndexing: Mono[Unit] =
+    IndexingReady.await(
+      indexingPromise.future,
+      connectionProvider.indexingError,
+      Duration.ofMinutes(2),
+    )
 
   protected def createContent(text: String): JList[Content] = {
     Arrays.asList(new TextContent(text))
@@ -513,7 +522,7 @@ trait MetalsMcpTools extends Cancelable {
       tool,
       withErrorHandling { (exchange, arguments) =>
         val query = arguments.getAs[String]("query")
-        indexingPromise.future.flatMap { _ =>
+        afterIndexing.flatMap { _ =>
           queryEngine
             .globSearch(query, Set.empty)
             .map(result =>
@@ -523,7 +532,8 @@ trait MetalsMcpTools extends Cancelable {
                 .isError(false)
                 .build()
             )
-        }.toMono
+            .toMono
+        }
       },
     )
   }
@@ -574,7 +584,7 @@ trait MetalsMcpTools extends Cancelable {
         val symbolTypesSet =
           symbolTypes.flatMap(s => SymbolType.values.find(_.name == s)).toSet
 
-        indexingPromise.future.flatMap { _ =>
+        afterIndexing.flatMap { _ =>
           queryEngine
             .globSearch(query, symbolTypesSet)
             .map(result =>
@@ -584,7 +594,8 @@ trait MetalsMcpTools extends Cancelable {
                 .isError(false)
                 .build()
             )
-        }.toMono
+            .toMono
+        }
       },
     )
   }
@@ -639,7 +650,7 @@ trait MetalsMcpTools extends Cancelable {
         val searchAllTargets = arguments
           .getOptAs[Boolean]("searchAllTargets")
           .getOrElse(false)
-        indexingPromise.future.flatMap { _ =>
+        afterIndexing.flatMap { _ =>
           queryEngine
             .inspect(fqcn, pathOpt, moduleOpt, searchAllTargets)
             .map(result =>
@@ -649,7 +660,8 @@ trait MetalsMcpTools extends Cancelable {
                 .isError(false)
                 .build()
             )
-        }.toMono
+            .toMono
+        }
       },
     )
   }
@@ -695,7 +707,7 @@ trait MetalsMcpTools extends Cancelable {
         val fqcn = arguments.getFqcn
         val pathOpt = arguments.getFileInFocusOpt
         val moduleOpt = arguments.getOptNoEmptyString("module")
-        indexingPromise.future.map { _ =>
+        afterIndexing.map { _ =>
           queryEngine.getDocumentation(fqcn, pathOpt, moduleOpt) match {
             case Some(result) =>
               CallToolResult
@@ -710,7 +722,7 @@ trait MetalsMcpTools extends Cancelable {
                 .isError(true)
                 .build()
           }
-        }.toMono
+        }
       },
     )
   }
@@ -756,14 +768,14 @@ trait MetalsMcpTools extends Cancelable {
         val fqcn = arguments.getFqcn
         val pathOpt = arguments.getFileInFocusOpt
         val moduleOpt = arguments.getOptNoEmptyString("module")
-        indexingPromise.future.map { _ =>
+        afterIndexing.map { _ =>
           val result = queryEngine.getUsages(fqcn, pathOpt, moduleOpt)
           CallToolResult
             .builder()
             .content(createContent(result.show(projectPath)))
             .isError(false)
             .build()
-        }.toMono
+        }
       },
     )
   }
@@ -1277,7 +1289,7 @@ trait MetalsMcpTools extends Cancelable {
         val pathOpt = arguments.getFileInFocusOpt
         val moduleOpt = arguments.getOptNoEmptyString("module")
         val detailed = arguments.getOptAs[Boolean]("detailed").getOrElse(false)
-        indexingPromise.future.map { _ =>
+        afterIndexing.map { _ =>
           queryEngine.getSource(fqcn, pathOpt, moduleOpt, detailed) match {
             case Some((_, content)) =>
               CallToolResult
@@ -1296,7 +1308,7 @@ trait MetalsMcpTools extends Cancelable {
                 .isError(true)
                 .build()
           }
-        }.toMono
+        }
       },
     )
   }
@@ -1454,5 +1466,28 @@ trait MetalsMcpTools extends Cancelable {
     def toJson: String = {
       objectMapper.writeValueAsString(arguments)
     }
+  }
+}
+
+private[mcp] object IndexingReady {
+  def await(
+      indexed: Future[Unit],
+      failure: Future[Unit],
+      timeout: Duration,
+  )(implicit ec: ExecutionContext): Mono[Unit] = {
+    val ready = indexed.value match {
+      case Some(Success(_)) => indexed
+      case _ => Future.firstCompletedOf(List(indexed, failure))
+    }
+    Mono
+      .fromFuture(ready.asJava)
+      .timeout(
+        timeout,
+        Mono.error(
+          new IllegalStateException(
+            "Timed out waiting for Metals workspace indexing"
+          )
+        ),
+      )
   }
 }

@@ -11,6 +11,8 @@ import scala.collection.parallel.CollectionConverters._
 import scala.collection.parallel.ForkJoinTaskSupport
 import scala.concurrent.ExecutionContextExecutorService
 import scala.concurrent.Future
+import scala.util.Failure
+import scala.util.Success
 import scala.util.control.NonFatal
 
 import scala.meta.Dialect
@@ -76,10 +78,12 @@ case class Indexer(indexProviders: IndexProviders, mbtBuild: () => MbtBuild)(
         metricName = Some("index_workspace"),
       ) {
         try indexWorkspace(check, progress)
-        finally {
-          indexingPromise.trySuccess(())
-        }
+        finally indexingPromise.trySuccess(())
       }
+    }
+    tracked.onComplete {
+      case Success(_) => mcpIndexingPromise.trySuccess(())
+      case Failure(error) => indexingFailure.tryFailure(error)
     }
     tracked.foreach { _ =>
       statusBar.addMessage(

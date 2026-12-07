@@ -354,7 +354,7 @@ class ProjectMetalsLspService(
               scalaVersionSelector,
               formattingProvider,
               scalafixLlmRuleProvider,
-              indexingPromise,
+              mcpIndexingPromise,
             )
           ).run()
         } else {
@@ -376,7 +376,7 @@ class ProjectMetalsLspService(
               scalaVersionSelector,
               formattingProvider,
               scalafixLlmRuleProvider,
-              indexingPromise,
+              mcpIndexingPromise,
             )
           ).run()
         }

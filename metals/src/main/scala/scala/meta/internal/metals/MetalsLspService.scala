@@ -273,6 +273,8 @@ abstract class MetalsLspService(
     clientConfig.initialConfig.enableBestEffort,
   )
   var indexingPromise: Promise[Unit] = Promise[Unit]()
+  val mcpIndexingPromise: Promise[Unit] = Promise[Unit]()
+  val indexingFailure: Promise[Unit] = Promise[Unit]()
   val initialBuildTargetsReady: Promise[Unit] = Promise[Unit]()
   def workspaceSymbolIndexingPromise: Promise[Unit] = {
     if (userConfig.workspaceSymbolProvider.isMBT) {
