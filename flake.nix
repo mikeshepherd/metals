@@ -73,7 +73,7 @@
         ];
         outputHashMode = "recursive";
         outputHashAlgo = "sha256";
-        outputHash = "sha256-2NYIvcjS3/Iz9LCF92F9peaMoaFaKYgbAAnNu9jTl8s=";
+        outputHash = "sha256-/SuS4aOX7EKsXu4QqbM2QwzBS8wxpV7Sm00XuEGgzxU=";
 
         buildPhase = ''
           runHook preBuild
