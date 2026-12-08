@@ -31,6 +31,12 @@ abstract class TestMcpBaseClient(implicit protected val ec: ExecutionContext) {
     callTool("find-dep", params)
   }
 
+  def globSearch(query: String): Future[String] = {
+    val params = objectMapper.createObjectNode()
+    params.put("query", query)
+    callTool("glob-search", params).map(_.mkString)
+  }
+
   def compileFile(filePath: String): Future[String] = {
     val params = objectMapper.createObjectNode()
     params.put("fileInFocus", filePath)

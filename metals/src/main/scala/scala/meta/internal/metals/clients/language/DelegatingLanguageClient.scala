@@ -159,7 +159,8 @@ class DelegatingLanguageClient(var underlying: MetalsLanguageClient)
     underlying.refreshTextDocumentContent(params)
   }
 
-  override def workspaceFolders(): CompletableFuture[ju.List[WorkspaceFolder]] = {
+  override def workspaceFolders()
+      : CompletableFuture[ju.List[WorkspaceFolder]] = {
     underlying.workspaceFolders()
   }
 

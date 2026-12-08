@@ -159,8 +159,16 @@ class StandaloneMcpService(
     cancelables.add(projectMetalsLspService)
 
     // Block until initialization completes (BSP connects, build targets discovered)
-    Await.result(projectMetalsLspService.initialized(), 2.minutes)
-    scribe.info("Metals initialization completed")
+    try {
+      Await.result(projectMetalsLspService.initialized(), 2.minutes)
+      scribe.info("Metals initialization completed")
+    } catch {
+      case NonFatal(e) =>
+        scribe.warn(
+          "Metals initialization failed; MCP tools remain available",
+          e,
+        )
+    }
 
     if (transport == Transport.Http) {
       val createdPort =

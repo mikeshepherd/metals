@@ -115,4 +115,34 @@ class StandaloneMcpSuite extends BaseLspSuite("standalone-metals-suite") {
 
   }
 
+  test("standalone-failed-bsp-reports-mcp-error") {
+    val workspace = createWorkspace("standalone-failed-bsp")
+    FileLayout.fromString(
+      s"""|/.bsp/failing.json
+          |{"name":"failing-bsp","version":"1.0","bspVersion":"2.1.0","languages":["scala"],"argv":["${workspace.resolve("missing-bsp-server")}"]}
+          |""".stripMargin,
+      workspace,
+    )
+    val service = new StandaloneMcpService(
+      workspace = workspace,
+      port = Some(portToUse),
+      transport = Transport.Http,
+      scheduledExecutor = scheduledExecutor,
+    )
+
+    service.start()
+    val client = new TestMcpClient(s"http://localhost:$portToUse", portToUse)
+    (for {
+      _ <- client.initialize()
+      error <- client.globSearch("Demo")
+      _ <- client.shutdown()
+    } yield {
+      assert(error.startsWith("Error: "))
+      assert(error.contains("Cannot run program"))
+    }).andThen { case _ =>
+      service.cancel()
+      RecursivelyDelete(workspace)
+    }
+  }
+
 }

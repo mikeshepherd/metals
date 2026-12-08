@@ -106,33 +106,34 @@ abstract class BspServerConnectionFactory(
       variables ++ credentialEnvVars + ("SCALA_CLI_POWER" -> "true")
 
     scribe.info(s"Running BSP server $args")
-    val proc = SystemProcess.run(
-      args,
-      projectDirectory,
-      redirectErrorOutput = false,
-      allVariables,
-      processOut = None,
-      processErr = Some(l => scribe.info("BSP server: " + l)),
-      discardInput = false,
-      threadNamePrefix = s"bsp-${details.getName}",
-    )
+    Future {
+      SystemProcess.run(
+        args,
+        projectDirectory,
+        redirectErrorOutput = false,
+        allVariables,
+        processOut = None,
+        processErr = Some(l => scribe.info("BSP server: " + l)),
+        propagateError = true,
+        discardInput = false,
+        threadNamePrefix = s"bsp-${details.getName}",
+      )
+    }.map { proc =>
+      val output = new ClosableOutputStream(
+        proc.outputStream,
+        s"${details.getName} output stream",
+      )
+      val input = new QuietInputStream(
+        proc.inputStream,
+        s"${details.getName} input stream",
+      )
 
-    val output = new ClosableOutputStream(
-      proc.outputStream,
-      s"${details.getName} output stream",
-    )
-    val input = new QuietInputStream(
-      proc.inputStream,
-      s"${details.getName} input stream",
-    )
+      val finished = Promise[Unit]()
+      proc.complete.ignoreValue.onComplete { res =>
+        progress.message = s"connected to ${details.getName()}"
+        finished.tryComplete(res)
+      }
 
-    val finished = Promise[Unit]()
-    proc.complete.ignoreValue.onComplete { res =>
-      progress.message = s"connected to ${details.getName()}"
-      finished.tryComplete(res)
-    }
-
-    Future.successful {
       SocketConnection(
         details.getName(),
         output,
